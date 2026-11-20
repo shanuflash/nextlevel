@@ -1,10 +1,10 @@
-import { PublicNav } from "@/src/components/public-nav";
+import { PublicNavClient } from "@/src/components/public-nav-client";
 import { Skeleton } from "@/src/components/ui/skeleton";
 
 export default function GameLoading() {
   return (
     <div className="min-h-screen bg-[#09090d] text-white">
-      <PublicNav />
+      <PublicNavClient />
 
       {/* Hero */}
       <div className="relative">

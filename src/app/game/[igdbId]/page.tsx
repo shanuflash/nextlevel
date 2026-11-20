@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { db } from "@/src/lib/auth";
-import { game, userGame } from "@/schema/game-schema";
-import { eq, and } from "drizzle-orm";
+import { game } from "@/schema/game-schema";
+import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { fetchIGDBGame, fetchIGDBGameDetail, igdbImage } from "@/src/lib/igdb";
-import { getSession } from "@/src/lib/session";
 
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
-import { PublicNav } from "@/src/components/public-nav";
+import { PublicNavClient } from "@/src/components/public-nav-client";
 import { ScrollReveal } from "@/src/components/scroll-reveal";
 import { HeroBackdrop, HeroInfo } from "./game-hero";
 import { ExpandableText } from "./expandable-text";
@@ -16,6 +16,21 @@ import { MediaGallery } from "./media-gallery";
 import { TrailerPlayer } from "./trailer-player";
 import { DetailsGrid } from "./details-grid";
 import { RelatedCarousel } from "./related-carousel";
+
+// Cached and shared by every visitor: built on first request, then served
+// from cache for 24h. Per-user state (library status, nav) loads in the
+// browser, so nothing here may read the session, headers or cookies.
+export const revalidate = 86400;
+
+// Empty list = build nothing at deploy time, cache each game on first visit.
+export async function generateStaticParams() {
+  return [];
+}
+
+// One DB lookup per render, shared by generateMetadata and the page.
+const getGameRow = cache((igdbId: number) =>
+  db.query.game.findFirst({ where: eq(game.igdbId, igdbId) })
+);
 
 export async function generateMetadata({
   params,
@@ -26,9 +41,7 @@ export async function generateMetadata({
   const igdbId = parseInt(igdbIdStr, 10);
   if (isNaN(igdbId)) return { title: "Game Not Found" };
 
-  const cached = await db.query.game.findFirst({
-    where: eq(game.igdbId, igdbId),
-  });
+  const cached = await getGameRow(igdbId);
 
   const title = cached?.title ?? "Game";
   const description = cached?.summary
@@ -58,9 +71,7 @@ export default async function GameDetailPage({
   const igdbId = parseInt(igdbIdStr, 10);
   if (isNaN(igdbId)) notFound();
 
-  const cached = await db.query.game.findFirst({
-    where: eq(game.igdbId, igdbId),
-  });
+  const cached = await getGameRow(igdbId);
 
   // Keep the thin game-table cache warm for lists / metadata (7-day refresh).
   const STALE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -97,26 +108,11 @@ export default async function GameDetailPage({
   // Hard fail only when we have neither rich data nor a thin cache row.
   if (!detail && !cached) notFound();
 
-  const session = await getSession();
-
-  let existingCategory: string | null = null;
-
-  if (cached && session) {
-    const existing = await db.query.userGame.findFirst({
-      where: and(
-        eq(userGame.userId, session.user.id),
-        eq(userGame.gameId, cached.id)
-      ),
-      columns: { category: true },
-    });
-    existingCategory = existing?.category ?? null;
-  }
-
   // Graceful fallback: IGDB rich fetch failed but we have thin cache.
   if (!detail && cached) {
     return (
       <div className="min-h-screen bg-[#09090d] text-white">
-        <PublicNav />
+        <PublicNavClient />
         <div className="mx-auto max-w-6xl px-6 py-10">
           <div className="flex flex-col sm:flex-row gap-6 sm:gap-8 mb-10">
             <div className="w-40 sm:w-52 flex-none mx-auto sm:mx-0">
@@ -159,7 +155,7 @@ export default async function GameDetailPage({
 
   return (
     <div className="min-h-screen bg-[#09090d] text-white">
-      <PublicNav />
+      <PublicNavClient />
 
       <div className="relative">
         <HeroBackdrop detail={detail} />
@@ -168,12 +164,7 @@ export default async function GameDetailPage({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-10 lg:items-start">
             {/* Left: hero info, then the page content */}
             <div className="lg:col-span-2 min-w-0">
-              <HeroInfo
-                detail={detail}
-                igdbId={igdbId}
-                isLoggedIn={!!session}
-                existingCategory={existingCategory}
-              />
+              <HeroInfo detail={detail} igdbId={igdbId} />
 
               <div className="mt-12 space-y-12">
                 {aboutText && (

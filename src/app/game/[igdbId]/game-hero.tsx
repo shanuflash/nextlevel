@@ -45,13 +45,9 @@ export function HeroBackdrop({ detail }: { detail: IGDBGameDetail }) {
 export function HeroInfo({
   detail,
   igdbId,
-  isLoggedIn,
-  existingCategory,
 }: {
   detail: IGDBGameDetail;
   igdbId: number;
-  isLoggedIn: boolean;
-  existingCategory: string | null;
 }) {
   const coverUrl = igdbCover(detail.coverImageId);
   const year = detail.releaseDate?.slice(0, 4);
@@ -107,11 +103,7 @@ export function HeroInfo({
         )}
 
         <div className="mt-5 w-full flex flex-wrap items-center justify-center sm:justify-start gap-3">
-          <GameAddButton
-            igdbId={igdbId}
-            isLoggedIn={isLoggedIn}
-            existingCategory={existingCategory}
-          />
+          <GameAddButton igdbId={igdbId} />
         </div>
 
         {detail.storeLinks.length > 0 && (

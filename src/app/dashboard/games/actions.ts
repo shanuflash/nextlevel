@@ -102,6 +102,28 @@ export async function addGame(input: AddGameInput): Promise<UserGameRow> {
   };
 }
 
+// The signed-in user's category for a game, or null. Called from the game
+// page's add button, since the page itself is cached for all visitors.
+export async function getGameStatus(igdbId: number): Promise<string | null> {
+  const session = await getSession();
+  if (!session) return null;
+
+  const existingGame = await db.query.game.findFirst({
+    where: eq(game.igdbId, igdbId),
+    columns: { id: true },
+  });
+  if (!existingGame) return null;
+
+  const existing = await db.query.userGame.findFirst({
+    where: and(
+      eq(userGame.userId, session.user.id),
+      eq(userGame.gameId, existingGame.id)
+    ),
+    columns: { category: true },
+  });
+  return existing?.category ?? null;
+}
+
 // Set (add or change) a game's category from the public game page, keyed by
 // igdbId. Preserves an existing rating; updates start/finish timestamps.
 export async function setGameStatus(input: {

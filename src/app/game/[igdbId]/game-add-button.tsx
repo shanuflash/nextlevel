@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  getGameStatus,
   setGameStatus,
   removeGameStatus,
 } from "@/src/app/dashboard/games/actions";
+import { useSession } from "@/src/lib/auth-client";
 import { CATEGORIES, CATEGORY_BADGE_COLORS } from "@/src/lib/constants";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -16,22 +18,40 @@ import {
   Delete02Icon,
 } from "@hugeicons/core-free-icons";
 
-interface GameAddButtonProps {
-  igdbId: number;
-  isLoggedIn: boolean;
-  existingCategory: string | null;
-}
-
-export function GameAddButton({
-  igdbId,
-  isLoggedIn,
-  existingCategory,
-}: GameAddButtonProps) {
+// The game page is cached and shared by every visitor, so the signed-in
+// user's library status is loaded here in the browser, not on the server.
+export function GameAddButton({ igdbId }: { igdbId: number }) {
+  const { data: session, isPending: sessionPending } = useSession();
+  const userId = session?.user.id;
   const [showPicker, setShowPicker] = useState(false);
-  const [category, setCategory] = useState<string | null>(existingCategory);
+  const [category, setCategory] = useState<string | null>(null);
+  const [statusFor, setStatusFor] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  if (!isLoggedIn) {
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    getGameStatus(igdbId)
+      .then((c) => {
+        if (cancelled) return;
+        setCategory(c);
+        setStatusFor(userId);
+      })
+      .catch(() => {
+        if (!cancelled) setStatusFor(userId);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, igdbId]);
+
+  if (sessionPending || (userId && statusFor !== userId)) {
+    return (
+      <div className="h-10 w-44 rounded-full bg-white/10 animate-pulse" />
+    );
+  }
+
+  if (!userId) {
     return (
       <Link
         href="/login"
