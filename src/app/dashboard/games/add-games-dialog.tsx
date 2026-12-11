@@ -59,7 +59,14 @@ export function AddGamesDialog({
     game: { igdbId: number; title: string; coverImageId: string | null };
   } | null>(null);
   const [isAdding, setIsAdding] = useState(false);
+  // Closing with picks pending asks first instead of silently dropping them.
+  const [confirmingClose, setConfirmingClose] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  function requestClose() {
+    if (queue.length === 0) onClose();
+    else setConfirmingClose(true);
+  }
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -68,16 +75,19 @@ export function AddGamesDialog({
   useEffect(() => {
     if (menu) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      if (confirmingClose) setConfirmingClose(false);
+      else requestClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menu, onClose]);
+  });
 
   function queueGame(
     game: { igdbId: number; title: string; coverImageId: string | null },
     category: string
   ) {
+    setConfirmingClose(false);
     setQueue((prev) =>
       prev.some((q) => q.igdbId === game.igdbId)
         ? prev.map((q) => (q.igdbId === game.igdbId ? { ...q, category } : q))
@@ -86,6 +96,7 @@ export function AddGamesDialog({
   }
 
   function unqueue(igdbId: number) {
+    setConfirmingClose(false);
     setQueue((prev) => prev.filter((q) => q.igdbId !== igdbId));
   }
 
@@ -133,7 +144,7 @@ export function AddGamesDialog({
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:px-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
       <div
@@ -152,7 +163,7 @@ export function AddGamesDialog({
             </p>
           </div>
           <button
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Close"
             className="size-10 flex items-center justify-center rounded-lg text-white/30 hover:text-white/60 hover:bg-white/5 transition-colors -mr-2 -mt-1 flex-none"
           >
@@ -292,33 +303,62 @@ export function AddGamesDialog({
               </>
             )}
           </div>
-          <div className="flex items-center justify-end gap-2">
-            {queue.length > 0 && (
+          {confirmingClose ? (
+            <div
+              role="alertdialog"
+              aria-label="Discard picked games?"
+              className="flex items-center justify-end gap-2"
+            >
+              <p className="mr-auto text-xs text-amber-300/90">
+                Discard {queue.length} picked game
+                {queue.length !== 1 ? "s" : ""}?
+              </p>
               <button
-                onClick={() => setQueue([])}
-                className="mr-auto text-xs text-white/30 hover:text-white/60 transition-colors"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl text-sm text-red-300/80 hover:text-red-300 hover:bg-red-500/10 transition-colors"
               >
-                Clear
+                Discard
               </button>
-            )}
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-sm text-white/40 hover:text-white/70 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleAdd}
-              disabled={isAdding || queue.length === 0}
-              className="min-w-32 px-5 py-2 rounded-xl text-sm font-medium bg-primary text-white hover:bg-primary/90 transition-colors disabled:opacity-40"
-            >
-              {isAdding
-                ? "Adding…"
-                : queue.length === 0
-                  ? "Add games"
-                  : `Add ${queue.length} game${queue.length !== 1 ? "s" : ""}`}
-            </button>
-          </div>
+              <button
+                autoFocus
+                onClick={() => setConfirmingClose(false)}
+                className="min-w-32 px-5 py-2 rounded-xl text-sm font-medium bg-white/10 text-white hover:bg-white/15 transition-colors"
+              >
+                Keep picking
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-end gap-2">
+              {queue.length > 0 && (
+                <button
+                  onClick={() => {
+                    setQueue([]);
+                    setConfirmingClose(false);
+                  }}
+                  className="mr-auto text-xs text-white/30 hover:text-white/60 transition-colors"
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                onClick={requestClose}
+                className="px-4 py-2 rounded-xl text-sm text-white/40 hover:text-white/70 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAdd}
+                disabled={isAdding || queue.length === 0}
+                className="min-w-32 px-5 py-2 rounded-xl text-sm font-medium bg-primary text-white hover:bg-primary/90 transition-colors disabled:opacity-40"
+              >
+                {isAdding
+                  ? "Adding…"
+                  : queue.length === 0
+                    ? "Add games"
+                    : `Add ${queue.length} game${queue.length !== 1 ? "s" : ""}`}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

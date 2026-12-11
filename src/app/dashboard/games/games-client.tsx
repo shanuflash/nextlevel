@@ -74,6 +74,18 @@ function isReleased(releaseDate: string | null): boolean {
   return releaseDate <= new Date().toISOString().split("T")[0];
 }
 
+/** "Mar 12, 2027" — dates are stored as plain YYYY-MM-DD, so read them as UTC. */
+function formatReleaseDate(releaseDate: string): string {
+  // IGDB files "sometime in 2027" as Dec 31, so show just the year there.
+  if (releaseDate.endsWith("-12-31")) return releaseDate.slice(0, 4);
+  return new Date(`${releaseDate}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 // Keep filters in the URL so they survive reloads, back/forward and sharing.
 function writeFilters(f: Filters) {
   const params = new URLSearchParams();
@@ -491,6 +503,10 @@ export function GamesClient({ games: initialGames }: { games: UserGameRow[] }) {
         <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 sm:gap-4">
           {sorted.map((g) => {
             const cat = CATEGORIES.find((c) => c.id === g.category);
+            const upcoming =
+              g.releaseDate && !isReleased(g.releaseDate)
+                ? formatReleaseDate(g.releaseDate)
+                : null;
             return (
               <div
                 key={g.id}
@@ -511,6 +527,12 @@ export function GamesClient({ games: initialGames }: { games: UserGameRow[] }) {
                 >
                   <div className="relative aspect-3/4 overflow-hidden rounded-xl sm:rounded-2xl bg-white/5 ring-1 ring-white/8 transition-all group-hover:ring-white/25 sm:group-hover:-translate-y-1 group-hover:shadow-lg group-hover:shadow-black/40">
                     <CoverImage imageId={g.coverImageId} />
+                    {upcoming && (
+                      <span className="absolute top-2 left-2 rounded-lg bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur-sm">
+                        <span className="sr-only">Releases </span>
+                        {upcoming}
+                      </span>
+                    )}
                     <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/90 via-black/40 to-transparent p-2 sm:p-3 pt-8 sm:pt-10">
                       <p className="text-[10px] sm:text-xs font-semibold leading-tight line-clamp-2">
                         {g.title}
