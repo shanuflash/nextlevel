@@ -1,12 +1,15 @@
 {
-  "crons": [
-    {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "update-popularity": {
+      "schedule": "0 6 * * *",
       "path": "/api/cron/update-popularity",
-      "schedule": "0 6 * * *"
+      "requestMethod": "GET"
     },
-    {
+    "update-featured": {
+      "schedule": "0 6 * * 1",
       "path": "/api/cron/update-featured",
-      "schedule": "0 6 * * 1"
+      "requestMethod": "GET"
     }
-  ]
+  }
 }

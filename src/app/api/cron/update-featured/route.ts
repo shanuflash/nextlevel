@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/src/lib/auth";
 import { game } from "@/schema/game-schema";
-import { eq, gt, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { getIGDBToken, igdbHeaders } from "@/src/lib/igdb";
 import { verifyCronSecret } from "@/src/lib/cron";
 
@@ -74,6 +74,79 @@ async function batchUpsertGames(
   return result;
 }
 
+// What we copy from IGDB and keep in sync. Popularity has its own daily cron.
+const SYNCED_KEYS = [
+  "title",
+  "slug",
+  "coverImageId",
+  "genres",
+  "platforms",
+  "releaseDate",
+  "summary",
+] as const;
+
+/**
+ * Covers, dates, platforms etc. change on IGDB after a game is first saved.
+ * Re-read every stored game and write only the rows that actually differ.
+ */
+async function refreshCatalog(headers: Record<string, string>) {
+  const stored = await db
+    .select({
+      id: game.id,
+      igdbId: game.igdbId,
+      title: game.title,
+      slug: game.slug,
+      coverImageId: game.coverImageId,
+      genres: game.genres,
+      platforms: game.platforms,
+      releaseDate: game.releaseDate,
+      summary: game.summary,
+    })
+    .from(game);
+  const byIgdbId = new Map(stored.map((g) => [g.igdbId, g]));
+
+  const updates = [];
+  for (let i = 0; i < stored.length; i += 500) {
+    const ids = stored.slice(i, i + 500).map((g) => g.igdbId);
+    const res = await fetch("https://api.igdb.com/v4/games", {
+      method: "POST",
+      headers,
+      body: `fields ${FIELDS};
+where id = (${ids.join(",")});
+limit 500;`,
+    });
+    if (!res.ok) {
+      console.error(`[cron] IGDB refresh chunk failed: ${res.status}`);
+      continue;
+    }
+    const raws: IGDBRaw[] = await res.json();
+    for (const raw of raws) {
+      const row = byIgdbId.get(raw.id);
+      if (!row) continue;
+      const next = mapRawToValues(raw);
+      // A cover pulled on IGDB's side shouldn't blank ours.
+      next.coverImageId ??= row.coverImageId;
+      const changed = Object.fromEntries(
+        SYNCED_KEYS.filter((k) => next[k] !== row[k]).map((k) => [k, next[k]])
+      );
+      if (Object.keys(changed).length > 0) {
+        updates.push(
+          db
+            .update(game)
+            .set({ ...changed, updatedAt: new Date() })
+            .where(eq(game.id, row.id))
+        );
+      }
+    }
+  }
+
+  for (let i = 0; i < updates.length; i += 100) {
+    const slice = updates.slice(i, i + 100);
+    await db.batch(slice as [(typeof slice)[0], ...typeof slice]);
+  }
+  return updates.length;
+}
+
 export async function GET(req: NextRequest) {
   const unauthorized = verifyCronSecret(req);
   if (unauthorized) return unauthorized;
@@ -129,64 +202,13 @@ export async function GET(req: NextRequest) {
         .where(inArray(game.id, releasedIds));
     }
 
-    const todayStr = new Date().toISOString().split("T")[0];
-    const upcomingGames = await db
-      .select({ id: game.id, igdbId: game.igdbId })
-      .from(game)
-      .where(gt(game.releaseDate, todayStr));
-
-    let releaseDateUpdates = 0;
-    if (upcomingGames.length > 0) {
-      const upcomingIds = upcomingGames.map((g) => g.igdbId);
-      const dateMap = new Map<number, string | null>();
-
-      for (let i = 0; i < upcomingIds.length; i += 500) {
-        const chunk = upcomingIds.slice(i, i + 500);
-        const ids = chunk.join(",");
-        const res = await fetch("https://api.igdb.com/v4/games", {
-          method: "POST",
-          headers,
-          body: `fields first_release_date;\nwhere id = (${ids});\nlimit 500;`,
-        });
-        if (!res.ok) continue;
-        const raw: { id: number; first_release_date?: number }[] =
-          await res.json();
-        for (const g of raw) {
-          dateMap.set(
-            g.id,
-            g.first_release_date
-              ? new Date(g.first_release_date * 1000)
-                  .toISOString()
-                  .split("T")[0]
-              : null
-          );
-        }
-      }
-
-      const dateUpdates = upcomingGames
-        .filter((g) => dateMap.has(g.igdbId))
-        .map((g) =>
-          db
-            .update(game)
-            .set({ releaseDate: dateMap.get(g.igdbId)! })
-            .where(eq(game.id, g.id))
-        );
-
-      if (dateUpdates.length > 0) {
-        const BATCH_SIZE = 100;
-        for (let i = 0; i < dateUpdates.length; i += BATCH_SIZE) {
-          const slice = dateUpdates.slice(i, i + BATCH_SIZE);
-          await db.batch(slice as [(typeof slice)[0], ...typeof slice]);
-        }
-        releaseDateUpdates = dateUpdates.length;
-      }
-    }
+    const refreshed = await refreshCatalog(headers);
 
     return NextResponse.json({
-      message: `Updated ${anticipatedIds.length} anticipated, ${releasedIds.length} released, ${releaseDateUpdates} release dates refreshed`,
+      message: `Updated ${anticipatedIds.length} anticipated, ${releasedIds.length} released, refreshed ${refreshed} games from IGDB`,
       anticipated: anticipatedIds.length,
       released: releasedIds.length,
-      releaseDateUpdates,
+      refreshed,
     });
   } catch (e) {
     console.error("[cron] update-featured failed:", e);
