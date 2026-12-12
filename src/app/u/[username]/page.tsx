@@ -102,6 +102,8 @@ export default async function ProfilePage({
         .from(userGame)
         .innerJoin(game, eq(userGame.gameId, game.id))
         .where(eq(userGame.userId, dbUser.id))
+        // The profile's default "Top games" order relies on this: popularity
+        // within each status.
         .orderBy(desc(game.popularity));
 
   // A logged-in visitor sees their own status for each game in the sheet.

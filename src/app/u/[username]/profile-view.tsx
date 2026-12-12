@@ -56,8 +56,9 @@ interface ProfileData {
 
 type GameWithCat = GameItem & { categoryId: string; categoryLabel: string };
 
-type SortBy = "updated" | "title" | "release";
+type SortBy = "top" | "updated" | "title" | "release";
 const SORTS: { id: SortBy; label: string }[] = [
+  { id: "top", label: "Top games" },
   { id: "updated", label: "Recently updated" },
   { id: "title", label: "Title A–Z" },
   { id: "release", label: "Release date" },
@@ -438,7 +439,7 @@ export function ProfileView({
 
   const [sortBy, setSortByState] = useState<SortBy>(() => {
     const param = searchParams.get("sort") as SortBy | null;
-    return param && SORTS.some((s) => s.id === param) ? param : "updated";
+    return param && SORTS.some((s) => s.id === param) ? param : "top";
   });
 
   const syncUrl = useCallback(
@@ -451,7 +452,7 @@ export function ProfileView({
       } else {
         params.delete("released");
       }
-      if (sort === "updated") params.delete("sort");
+      if (sort === "top") params.delete("sort");
       else params.set("sort", sort);
       const query = params.toString();
       window.history.replaceState(
@@ -556,6 +557,9 @@ export function ProfileView({
           : !isReleased(g.releaseDate)
       );
     }
+    // "top": status order (finished before want to play...), then the
+    // popularity order the page query already returns within each status.
+    if (sortBy === "top") return games;
     return games.sort((a, b) => {
       if (sortBy === "title") return a.title.localeCompare(b.title);
       if (sortBy === "release") {
@@ -599,13 +603,13 @@ export function ProfileView({
       {activeCategory === "all" && (
         <>
           <Showcase
-            title="Favourites"
-            games={favorites}
+            title="Now playing"
+            games={nowPlaying}
             onSelect={setSelectedGame}
           />
           <Showcase
-            title="Now playing"
-            games={nowPlaying}
+            title="Favourites"
+            games={favorites}
             onSelect={setSelectedGame}
           />
         </>
